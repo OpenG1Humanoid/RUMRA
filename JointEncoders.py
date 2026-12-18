@@ -3,7 +3,7 @@ import math
 
 from Descriptions import JointDescription, JointObservation
 
-class JointObservationEncoder(torch.Module):
+class JointObservationEncoder(torch.nn.Module):
     def __init__(self, inDim:int, outDim:int):
         super().__init__()
 
@@ -15,7 +15,7 @@ class JointObservationEncoder(torch.Module):
 
     def forward(self, x:torch.Tensor) -> torch.Tensor:
         return self._ac1(
-            self._fc1(x)
+            self._l1(x)
         )
         
 class JointDescriptionEncoder(torch.nn.Module):
@@ -39,8 +39,10 @@ class JointDescriptionEncoder(torch.nn.Module):
         return self._l2Tanh(
             input = self._l2(
                 input = self._l1Activation(
-                    input = self._l1(
-                        input = x
+                    input = self._l1LayerNorm(
+                        input = self._l1(
+                            input = x
+                        )
                     )
                 )
             )
@@ -48,6 +50,8 @@ class JointDescriptionEncoder(torch.nn.Module):
 
 class JointEncoder(torch.nn.Module):
     def __init__(self, observationDim:int, descriptionDim:int, slotDim:int = 64, valueDim = 4, descriptionHiddenDim:int = 64, tauInit:float = 1.0, tauMin:float = 0.015):
+        super().__init__()
+        
         self._jointObservationEncoder = JointObservationEncoder(
             inDim  = observationDim,
             outDim = valueDim
@@ -75,3 +79,14 @@ class JointEncoder(torch.nn.Module):
             input = self._jointDescriptionEncoder(x = jointDescription) / self._getTau(),
             dim   = -1
         )
+        zObservation = self._jointObservationEncoder(x = jointObservation)
+
+        z = zDescription.unsqueeze(dim = -1) * zObservation.unsqueeze(dim = -2)
+        z = z.flatten(start_dim = -2)
+
+        zJoints = torch.sum(
+            input = z * jointMask.unsqueeze(dim = -1).to(dtype = z.dtype),
+            dim   = -2 
+        )
+
+        return zJoints, zDescription, zObservation
